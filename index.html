@@ -1,0 +1,549 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>點擊大賽811</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;700&display=swap');
+        
+        :root {
+            -webkit-tap-highlight-color: transparent;
+            touch-action: manipulation;
+        }
+
+        body { 
+            font-family: 'Noto Sans TC', sans-serif; 
+            background-color: #0f172a; 
+            background-image: radial-gradient(#1e293b 1px, transparent 1px); 
+            background-size: 24px 24px;
+            overscroll-behavior: none;
+        }
+        
+        .click-circle {
+            width: clamp(140px, 45vw, 200px);
+            height: clamp(140px, 45vw, 200px);
+            background: linear-gradient(135deg, #3b82f6 0%, #2563eb 100%);
+            border-radius: 50%;
+            box-shadow: 0 0 30px rgba(37, 99, 235, 0.4), inset 0 0 15px rgba(255, 255, 255, 0.3);
+            transition: transform 0.05s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border: 4px solid rgba(255, 255, 255, 0.1);
+            touch-action: none;
+        }
+        
+        .click-circle:active { transform: scale(0.92); filter: brightness(1.1); }
+        .btn-active:active { transform: scale(0.95); }
+
+        /* 管理員操作視覺回饋 */
+        .admin-action-btn {
+            transition: all 0.2s;
+            position: relative;
+        }
+        .admin-action-btn.success-flash { animation: successPulse 0.6s ease-out; }
+        @keyframes successPulse {
+            0% { box-shadow: 0 0 0 0px rgba(34, 197, 94, 0.8); transform: scale(0.95); }
+            100% { box-shadow: 0 0 0 15px rgba(34, 197, 94, 0); transform: scale(1); }
+        }
+
+        .player-row-update { animation: rowFlash 1s ease-out; }
+        @keyframes rowFlash {
+            0% { background-color: rgba(59, 130, 246, 0.4); }
+            100% { background-color: transparent; }
+        }
+
+        .score-pop { 
+            position: absolute; 
+            animation: floatUp 0.6s ease-out forwards; 
+            pointer-events: none; 
+            font-weight: bold; 
+            color: #60a5fa; 
+            font-size: 1.5rem; 
+            z-index: 100; 
+            text-shadow: 0 2px 4px rgba(0,0,0,0.3);
+        }
+
+        @keyframes floatUp { 
+            0% { opacity: 1; transform: translateY(0) scale(1); } 
+            100% { opacity: 0; transform: translateY(-80px) scale(1.2); } 
+        }
+
+        .announcement-banner {
+            background: linear-gradient(90deg, #1e40af, #3b82f6);
+            animation: slideInDown 0.5s ease-out;
+        }
+
+        @keyframes slideInDown {
+            from { transform: translateY(-100%); }
+            to { transform: translateY(0); }
+        }
+
+        /* 旋轉動畫用於正在重製狀態 */
+        .spinner {
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin {
+            from { transform: rotate(0deg); }
+            to { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col items-center p-4">
+
+    <div id="toast" class="fixed top-4 bg-blue-600 text-white px-6 py-3 rounded-xl shadow-2xl z-[300] hidden border border-white/20 transition-all">
+        <span id="toast-msg"></span>
+    </div>
+
+    <div id="announcement-bar" class="w-full max-w-5xl announcement-banner text-white text-center py-3 px-4 rounded-xl mb-4 hidden shadow-xl font-bold z-30">
+        📢 <span id="announcement-text">歡迎來到點擊大賽！</span>
+    </div>
+
+    <div id="loading-screen" class="fixed inset-0 bg-slate-900 flex flex-col items-center justify-center z-[150]">
+        <div class="w-12 h-12 border-4 border-blue-500 border-t-transparent rounded-full animate-spin mb-4"></div>
+        <p id="loading-text" class="text-white font-bold animate-pulse">正在連線伺服器...</p>
+    </div>
+
+    <!-- 姓名設定 -->
+    <div id="name-modal" class="fixed inset-0 bg-black/90 flex items-center justify-center z-50 hidden p-4">
+        <div class="bg-slate-800 p-8 rounded-2xl max-w-sm w-full text-center border border-slate-700 shadow-2xl">
+            <h2 class="text-2xl font-bold mb-4 text-white">設定您的名稱</h2>
+            <input type="text" id="player-name-input" maxlength="12" placeholder="輸入名稱 (3-12字)" 
+                   class="w-full px-4 py-3 bg-slate-900 text-white border-2 border-blue-500 rounded-xl mb-6 outline-none">
+            <button onclick="startGame()" class="w-full bg-blue-600 hover:bg-blue-500 text-white font-bold py-3 rounded-xl transition btn-active">進入賽場</button>
+        </div>
+    </div>
+
+    <!-- 管理員驗證 -->
+    <div id="admin-auth-modal" class="fixed inset-0 bg-black/95 flex items-center justify-center z-[2000] hidden p-4">
+        <div class="bg-slate-900 p-6 rounded-2xl max-w-sm w-full border border-slate-700 shadow-2xl">
+            <h2 class="text-xl font-bold mb-4 text-white">🛡️ 管理員驗證</h2>
+            <input type="password" id="admin-pass-input" placeholder="輸入密碼" class="w-full px-4 py-3 bg-slate-800 text-white border border-slate-700 rounded-xl mb-4 outline-none">
+            <div class="flex gap-2">
+                <button onclick="closeAdminAuth()" class="flex-1 bg-slate-700 text-white py-2 rounded-lg">取消</button>
+                <button onclick="verifyAdmin()" class="flex-1 bg-blue-600 text-white py-2 rounded-lg">登入</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 管理後台 -->
+    <div id="admin-panel" class="fixed inset-0 bg-slate-950 z-[2100] hidden flex flex-col text-white">
+        <div class="p-6 border-b border-slate-800 flex justify-between items-center bg-slate-900">
+            <div>
+                <h2 class="text-2xl font-bold text-blue-400">系統管理後台</h2>
+                <p class="text-slate-500 text-xs mt-1">
+                    玩家總數: <span id="admin-stat-players">0</span> | 
+                    總點擊數: <span id="admin-stat-clicks">0</span>
+                </p>
+            </div>
+            <div class="flex gap-2">
+                <button id="reset-all-btn" onclick="resetAllPlayerScores()" class="bg-red-700 hover:bg-red-600 px-4 py-2 rounded-lg text-xs font-bold border border-red-500/50 transition active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed">
+                    <span id="reset-btn-text">重置全體分數</span>
+                </button>
+                <button onclick="closeAdminPanel()" class="bg-slate-800 px-4 py-2 rounded-lg">關閉面板</button>
+            </div>
+        </div>
+        <div class="p-4 bg-slate-900 border-b border-slate-800">
+            <div class="max-w-4xl mx-auto flex gap-3">
+                <input type="text" id="admin-ann-input" placeholder="在此輸入公告內容..." class="flex-1 bg-slate-800 px-4 py-2 rounded-lg border border-slate-700 outline-none">
+                <button onclick="updateAnnouncement()" class="bg-blue-600 px-6 py-2 rounded-lg font-bold">發布公告</button>
+            </div>
+        </div>
+        <div id="admin-player-list" class="flex-1 overflow-y-auto p-6 space-y-3 bg-slate-950"></div>
+    </div>
+
+    <!-- 停權畫面 -->
+    <div id="banned-screen" class="fixed inset-0 bg-slate-950 flex flex-col items-center justify-center z-[100] hidden p-6 text-center">
+        <div class="bg-red-900/20 p-10 rounded-3xl border border-red-500/50 shadow-[0_0_50px_rgba(239,68,68,0.2)]">
+            <h1 class="text-8xl mb-6 animate-bounce">🚫</h1>
+            <h2 class="text-4xl font-bold text-white mb-4">帳號已被停權</h2>
+            <div class="w-20 h-1 bg-red-500 mx-auto mb-6"></div>
+            <p class="text-red-200 text-lg mb-8 max-w-md">偵測到異常活動，系統已限制存取。</p>
+            <p class="text-slate-600 text-xs italic">管理員連點下方標題 5 下登入。</p>
+        </div>
+        <div onclick="handleAdminTrigger()" class="mt-10 py-4 px-8 bg-slate-900 rounded-xl border border-slate-800 text-slate-500 cursor-pointer active:scale-95 transition">
+            🏆 全球即時排行榜 (Admin Hook)
+        </div>
+    </div>
+
+    <!-- 主遊戲 UI -->
+    <div class="max-w-5xl w-full flex flex-col lg:grid lg:grid-cols-3 gap-6 mt-4 md:mt-10">
+        <div class="bg-slate-800 p-6 rounded-2xl border border-slate-700 text-white flex flex-row lg:flex-col items-center justify-between lg:justify-center shadow-2xl">
+            <div class="text-center">
+                <p class="text-xs text-slate-400 uppercase mb-1">您的暱稱</p>
+                <h3 id="display-name" class="text-xl font-bold text-blue-400">---</h3>
+            </div>
+            <div class="text-center lg:mt-8">
+                <p class="text-xs text-slate-400 uppercase mb-1">累積點擊</p>
+                <h2 id="total-score" class="text-4xl md:text-6xl font-black font-mono">0</h2>
+            </div>
+        </div>
+
+        <div class="bg-slate-800/50 backdrop-blur-sm rounded-2xl border border-slate-700 p-8 flex flex-col items-center justify-center min-h-[350px]">
+            <div id="target" onclick="handleTargetClick(event)" ontouchstart="handleTouch(event)" class="click-circle">
+                <span class="text-white font-bold select-none text-xl">CLICK!</span>
+            </div>
+            <p class="mt-8 text-slate-500 text-xs font-mono tracking-widest">LIVE SYNC ACTIVE</p>
+        </div>
+
+        <div class="bg-slate-800 rounded-2xl shadow-2xl overflow-hidden flex flex-col border border-slate-700 h-[450px] lg:h-auto">
+            <div onclick="handleAdminTrigger()" class="bg-slate-900 p-4 text-blue-400 font-bold text-center border-b border-slate-700 cursor-pointer hover:bg-slate-800 transition select-none">
+                🏆 全球即時排行榜
+            </div>
+            <div id="leaderboard" class="flex-1 overflow-y-auto p-4 space-y-2"></div>
+        </div>
+    </div>
+
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, onAuthStateChanged, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, getDoc, setDoc, updateDoc, collection, getDocs, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        let db, auth, appId;
+        try {
+            const firebaseConfig = JSON.parse(__firebase_config);
+            const app = initializeApp(firebaseConfig);
+            auth = getAuth(app);
+            db = getFirestore(app);
+            appId = typeof __app_id !== 'undefined' ? __app_id : 'clicker-pro-master';
+        } catch (e) {
+            document.getElementById('loading-text').innerText = "連線失敗";
+        }
+
+        let currentUser = null;
+        let score = 0;
+        let playerName = "";
+        let isBanned = false;
+        let isAdminLoggedIn = false;
+        let adminTriggerCount = 0;
+        const ADMIN_PASS = "goodgirl923";
+
+        function showToast(msg, isError = false) {
+            const toast = document.getElementById('toast');
+            const msgEl = document.getElementById('toast-msg');
+            msgEl.innerText = msg;
+            toast.className = `fixed top-4 px-6 py-3 rounded-xl shadow-2xl z-[300] border border-white/20 transition-all ${isError ? 'bg-red-600' : 'bg-blue-600'}`;
+            toast.classList.remove('hidden');
+            setTimeout(() => toast.classList.add('hidden'), 2500);
+        }
+
+        const startAuth = async () => {
+            if (!auth) return;
+            try {
+                if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                    await signInWithCustomToken(auth, __initial_auth_token);
+                } else {
+                    await signInAnonymously(auth);
+                }
+            } catch (e) { showToast("認證失敗", true); }
+        };
+
+        onAuthStateChanged(auth, async (user) => {
+            if (user) {
+                currentUser = user;
+                initPlayerListener();
+                listenAnnouncements();
+                fetchLeaderboard();
+                setInterval(fetchLeaderboard, 10000);
+            }
+        });
+
+        async function initPlayerListener() {
+            if (!currentUser) return;
+            const ref = doc(db, 'artifacts', appId, 'users', currentUser.uid, 'data', 'profile');
+            onSnapshot(ref, (snap) => {
+                document.getElementById('loading-screen').classList.add('hidden');
+                if (snap.exists()) {
+                    const d = snap.data();
+                    isBanned = d.banned || false;
+                    score = d.score || 0;
+                    playerName = d.name || "玩家";
+                    
+                    refreshBannedStatus();
+                    document.getElementById('display-name').innerText = playerName;
+                    document.getElementById('total-score').innerText = score;
+                } else {
+                    document.getElementById('name-modal').classList.remove('hidden');
+                }
+            });
+        }
+
+        function refreshBannedStatus() {
+            const bannedScreen = document.getElementById('banned-screen');
+            if (isBanned && !isAdminLoggedIn) {
+                bannedScreen.classList.remove('hidden');
+            } else {
+                bannedScreen.classList.add('hidden');
+            }
+        }
+
+        window.startGame = async function() {
+            const input = document.getElementById('player-name-input').value.trim();
+            if (input.length < 3) { alert("名稱至少需3個字"); return; }
+            playerName = input;
+            const data = { name: playerName, score: 0, uid: currentUser.uid, banned: false, updatedAt: Date.now() };
+            try {
+                await setDoc(doc(db, 'artifacts', appId, 'users', currentUser.uid, 'data', 'profile'), data);
+                await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'leaderboard', currentUser.uid), data);
+                document.getElementById('name-modal').classList.add('hidden');
+            } catch (e) { showToast("存檔失敗", true); }
+        };
+
+        window.handleAdminTrigger = () => {
+            adminTriggerCount++;
+            if (adminTriggerCount >= 5) {
+                document.getElementById('admin-auth-modal').classList.remove('hidden');
+                adminTriggerCount = 0;
+            }
+            if(adminTriggerCount === 1) { setTimeout(() => { adminTriggerCount = 0; }, 3000); }
+        };
+
+        window.closeAdminAuth = () => document.getElementById('admin-auth-modal').classList.add('hidden');
+        window.closeAdminPanel = () => {
+            isAdminLoggedIn = false;
+            document.getElementById('admin-panel').classList.add('hidden');
+            refreshBannedStatus();
+        };
+
+        window.verifyAdmin = () => {
+            const pass = document.getElementById('admin-pass-input').value;
+            if (pass === ADMIN_PASS) {
+                isAdminLoggedIn = true;
+                closeAdminAuth();
+                document.getElementById('admin-panel').classList.remove('hidden');
+                refreshBannedStatus();
+                loadAdminPlayers();
+            } else { alert("密碼不正確"); }
+        };
+
+        async function loadAdminPlayers() {
+            try {
+                const snap = await getDocs(collection(db, 'artifacts', appId, 'public', 'data', 'leaderboard'));
+                const list = [];
+                let total = 0;
+                snap.forEach(d => { 
+                    const data = d.data();
+                    list.push(data); 
+                    total += (data.score || 0); 
+                });
+                
+                document.getElementById('admin-stat-players').innerText = list.length;
+                document.getElementById('admin-stat-clicks').innerText = total;
+                list.sort((a,b) => b.score - a.score);
+                
+                document.getElementById('admin-player-list').innerHTML = list.map(p => {
+                    const isSelf = p.uid === currentUser.uid;
+                    return `
+                        <div id="row-${p.uid}" class="bg-slate-900 p-4 rounded-xl border border-slate-800 flex flex-col sm:flex-row justify-between gap-4 transition-all duration-300">
+                            <div>
+                                <p class="text-white font-bold">${p.name} <span class="text-blue-400 font-mono text-sm">[${p.score}]</span> ${p.banned ? '<span class="text-red-500 text-xs ml-2">[停權中]</span>' : ''}</p>
+                                <p class="text-slate-500 text-[10px] font-mono">UID: ${p.uid}</p>
+                            </div>
+                            <div class="flex flex-wrap gap-2 items-center">
+                                <button onclick="adminAdjustScore('${p.uid}', 1000, this)" class="admin-action-btn bg-blue-600 px-3 py-1 rounded text-xs font-bold transition active:scale-95">+1000</button>
+                                <button onclick="adminResetSingle('${p.uid}', this)" class="admin-action-btn bg-orange-600 px-3 py-1 rounded text-xs font-bold transition active:scale-95">重置</button>
+                                <button ${isSelf ? 'disabled' : `onclick="adminToggleBan('${p.uid}', ${p.banned}, this)"`} 
+                                        class="admin-action-btn px-3 py-1 rounded text-xs font-bold transition ${isSelf ? 'bg-slate-700 opacity-50 cursor-not-allowed' : (p.banned ? 'bg-green-600' : 'bg-red-600')}">
+                                    ${p.banned ? '解封' : '停權'}
+                                </button>
+                            </div>
+                        </div>
+                    `;
+                }).join('');
+            } catch (e) { showToast("載入失敗", true); }
+        }
+
+        window.adminAdjustScore = async (uid, amount, btn) => {
+            try {
+                const userRef = doc(db, 'artifacts', appId, 'users', uid, 'data', 'profile');
+                const boardRef = doc(db, 'artifacts', appId, 'public', 'data', 'leaderboard', uid);
+                
+                const snap = await getDoc(userRef);
+                const current = snap.data()?.score || 0;
+                const newScore = current + amount;
+
+                await setDoc(userRef, { score: newScore, updatedAt: Date.now() }, { merge: true });
+                await setDoc(boardRef, { score: newScore, updatedAt: Date.now() }, { merge: true });
+                
+                triggerVisualFeedback(uid, btn, `已加 ${amount} 分`);
+                
+                if (uid === currentUser.uid) {
+                    score = newScore;
+                    document.getElementById('total-score').innerText = score;
+                }
+            } catch (e) { showToast("操作失敗", true); }
+        };
+
+        window.adminResetSingle = async (uid, btn) => {
+            if (!confirm("確定要將該玩家的分數重置為 0？")) return;
+            try {
+                const userRef = doc(db, 'artifacts', appId, 'users', uid, 'data', 'profile');
+                const boardRef = doc(db, 'artifacts', appId, 'public', 'data', 'leaderboard', uid);
+                
+                await setDoc(userRef, { score: 0, updatedAt: Date.now() }, { merge: true });
+                await setDoc(boardRef, { score: 0, updatedAt: Date.now() }, { merge: true });
+                
+                triggerVisualFeedback(uid, btn, "分數已歸零");
+                
+                if (uid === currentUser.uid) {
+                    score = 0;
+                    document.getElementById('total-score').innerText = 0;
+                }
+            } catch (e) { showToast("重置失敗", true); }
+        };
+
+        function triggerVisualFeedback(uid, btn, msg) {
+            const row = document.getElementById(`row-${uid}`);
+            if (btn) btn.classList.add('success-flash');
+            if (row) row.classList.add('player-row-update');
+            showToast(msg);
+            
+            setTimeout(() => {
+                if (btn) btn.classList.remove('success-flash');
+                if (row) row.classList.remove('player-row-update');
+                loadAdminPlayers();
+            }, 600);
+        }
+
+        window.adminToggleBan = async (uid, status, btn) => {
+            if (uid === currentUser.uid) return;
+            try {
+                const userRef = doc(db, 'artifacts', appId, 'users', uid, 'data', 'profile');
+                const boardRef = doc(db, 'artifacts', appId, 'public', 'data', 'leaderboard', uid);
+                
+                await setDoc(userRef, { banned: !status }, { merge: true });
+                await setDoc(boardRef, { banned: !status }, { merge: true });
+                triggerVisualFeedback(uid, btn, status ? "已解除停權" : "已執行停權");
+            } catch (e) { showToast("操作失敗", true); }
+        };
+
+        // --- 全體重置功能（修正 UI 顯示與執行邏輯） ---
+        window.resetAllPlayerScores = async () => {
+            const btn = document.getElementById('reset-all-btn');
+            const btnText = document.getElementById('reset-btn-text');
+            
+            if (!confirm("⚠️ 警告：確定要執行全服分數大洗牌？所有玩家的分數將會立即歸零且無法復原。")) return;
+            
+            // 立即變更 UI 狀態
+            btn.disabled = true;
+            btnText.innerHTML = `<span class="inline-block spinner mr-2">⏳</span>正在重製中...`;
+            
+            // 強制讓出主執行緒，確保瀏覽器有時間渲染出「正在重製中...」的 UI 畫面
+            await new Promise(resolve => setTimeout(resolve, 50));
+            
+            try {
+                // 1. 獲取當前排行榜所有玩家 UID
+                const snap = await getDocs(collection(db, 'artifacts', appId, 'public', 'data', 'leaderboard'));
+                
+                // 2. 為了避免瞬間發送大量請求導致 Firebase 報錯或阻塞，改用迴圈依序且獨立處理
+                for (const d of snap.docs) {
+                    const id = d.id;
+                    const updateObj = { score: 0, updatedAt: Date.now() };
+                    
+                    try {
+                        await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'leaderboard', id), updateObj, { merge: true });
+                    } catch(e) { console.warn("Leaderboard reset skipped for", id); }
+                    
+                    try {
+                        await setDoc(doc(db, 'artifacts', appId, 'users', id, 'data', 'profile'), updateObj, { merge: true });
+                    } catch(e) { console.warn("Profile reset skipped for", id); }
+                }
+
+                // 3. 更新本地狀態 (如果是管理員自己也在榜上)
+                score = 0;
+                document.getElementById('total-score').innerText = 0;
+                
+                showToast("✅ 全體玩家分數已重置完成");
+                
+                // 4. 重新刷新列表以顯示最新 0 分狀態
+                await loadAdminPlayers();
+                await fetchLeaderboard();
+                
+            } catch (e) { 
+                console.error("Reset All Error:", e);
+                showToast("❌ 全體重置失敗，請再試一次", true); 
+            } finally {
+                // 5. 恢復 UI
+                btn.disabled = false;
+                btnText.innerText = "重置全體分數";
+            }
+        };
+
+        window.updateAnnouncement = async () => {
+            const text = document.getElementById('admin-ann-input').value;
+            try {
+                await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'config', 'announcement'), { text, time: Date.now() });
+                showToast("公告已更新");
+            } catch(e) { showToast("發布失敗", true); }
+        };
+
+        window.handleTargetClick = (e) => { 
+            if (isBanned && !isAdminLoggedIn) return;
+            processClick(e.clientX, e.clientY); 
+        };
+        window.handleTouch = (e) => {
+            if (isBanned && !isAdminLoggedIn) return;
+            e.preventDefault();
+            processClick(e.touches[0].clientX, e.touches[0].clientY);
+        };
+
+        function processClick(x, y) {
+            score++;
+            document.getElementById('total-score').innerText = score;
+            const pop = document.createElement('div');
+            pop.className = 'score-pop font-mono'; pop.innerText = '+1';
+            pop.style.left = `${x}px`; pop.style.top = `${y - 40}px`;
+            document.body.appendChild(pop);
+            setTimeout(() => pop.remove(), 600);
+            saveScore();
+        }
+
+        let saveTimeout;
+        function saveScore() {
+            clearTimeout(saveTimeout);
+            saveTimeout = setTimeout(async () => {
+                if (!currentUser || (isBanned && !isAdminLoggedIn)) return;
+                const d = { score, updatedAt: Date.now() };
+                try {
+                    await setDoc(doc(db, 'artifacts', appId, 'users', currentUser.uid, 'data', 'profile'), d, { merge: true });
+                    await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'leaderboard', currentUser.uid), d, { merge: true });
+                } catch (e) {}
+            }, 800);
+        }
+
+        async function fetchLeaderboard() {
+            try {
+                const snap = await getDocs(collection(db, 'artifacts', appId, 'public', 'data', 'leaderboard'));
+                const list = [];
+                snap.forEach(d => { 
+                    const data = d.data();
+                    if(!data.banned) list.push(data); 
+                });
+                list.sort((a,b) => b.score - a.score);
+                document.getElementById('leaderboard').innerHTML = list.slice(0, 20).map((p, i) => `
+                    <div class="flex items-center p-3 rounded-xl ${p.uid === currentUser?.uid ? 'bg-blue-600/20 border border-blue-500' : 'bg-slate-900/50'}">
+                        <span class="w-8 font-bold text-slate-500 text-xs">${i+1}</span>
+                        <span class="flex-1 text-white truncate text-sm px-2">${p.name}</span>
+                        <span class="font-mono text-blue-400 font-bold">${p.score}</span>
+                    </div>
+                `).join('');
+            } catch (e) {}
+        }
+
+        function listenAnnouncements() {
+            onSnapshot(doc(db, 'artifacts', appId, 'public', 'data', 'config', 'announcement'), (s) => {
+                const bar = document.getElementById('announcement-bar');
+                if (s.exists() && s.data().text) {
+                    document.getElementById('announcement-text').innerText = s.data().text;
+                    bar.classList.remove('hidden');
+                } else { bar.classList.add('hidden'); }
+            });
+        }
+
+        startAuth();
+    </script>
+</body>
+</html>
